@@ -374,6 +374,9 @@ full audit on 2026-08-06 after dozens of slips.
   datasources. promxy is a first look at the shape only, and Grafana's datasource list is transport, never the
   roster. Recipe: `go/beefeater/OPERATIONS.md` § "Fleet-wide sweeps" in the baseten monorepo; local tool
   `~/bin/vm-fanout '<promql>' --roster catalog.txt`.
+- To survey one component across the fleet or a ring (which clusters run it, how it's wired and configured, how it
+  actually behaves), use the monorepo's `fleet-survey` skill (`.claude/skills/fleet-survey/`). It builds on the same
+  sweep and adds config and log methods.
 - Incident write-ups scope impact to the model version and cluster that failed ("qj77orp's replicas on
   vul-sea-prod-3 served almost nothing"), never "Customer X was down"; say when other workload planes absorbed the
   traffic, and keep the customer name for attribution only.
