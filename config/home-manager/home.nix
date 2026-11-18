@@ -217,6 +217,7 @@ in
     pkgs.ssh-to-age
     pkgs.stress-ng
     pkgs.termcap
+    pkgs.terraform
     pkgs.texinfoInteractive
     pkgs.tinygo
     pkgs.tmux-mem-cpu-load
