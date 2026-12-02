@@ -316,6 +316,9 @@ in
     if !darwin then
       {
         LOCALE_ARCHIVE = "${pkgs.glibcLocales}/lib/locale/locale-archive";
+        # nix glibc's built-in TZDIR is its own (empty) share/zoneinfo, so
+        # named zones like TZ=America/Los_Angeles silently fall back to UTC.
+        TZDIR = "${pkgs.tzdata}/share/zoneinfo";
       }
     else
       {
