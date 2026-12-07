@@ -109,6 +109,23 @@
         };
         jlog = pkgs.callPackage ./jlog { inherit jlog-src; };
         jlog-darwin = darwin-pkgs.callPackage ./jlog { inherit jlog-src; };
+        jrockwayHome =
+          hostModules:
+          home-manager.lib.homeManagerConfiguration {
+            pkgs = if isDarwin then darwin-pkgs else pkgs;
+            modules = [
+              ./home.nix
+              nix-index-database.homeModules.default
+            ]
+            ++ hostModules;
+            extraSpecialArgs = {
+              username = "jrockway";
+              inherit unstable;
+              inherit sops-nix;
+              truss = if isDarwin then truss-darwin else truss;
+              jlog = if isDarwin then jlog-darwin else jlog;
+            };
+          };
       in
       {
         packages.jlog = jlog;
@@ -126,20 +143,8 @@
             inherit jlog;
           };
         };
-        packages.homeConfigurations."jrockway" = home-manager.lib.homeManagerConfiguration {
-          pkgs = if isDarwin then darwin-pkgs else pkgs;
-          modules = [
-            ./home.nix
-            nix-index-database.homeModules.default
-          ];
-          extraSpecialArgs = {
-            username = "jrockway";
-            inherit unstable;
-            inherit sops-nix;
-            truss = if isDarwin then truss-darwin else truss;
-            jlog = if isDarwin then jlog-darwin else jlog;
-          };
-        };
+        packages.homeConfigurations."jrockway" = jrockwayHome [ ];
+        packages.homeConfigurations."jrockway@june-devbox" = jrockwayHome [ ./hosts/june-devbox.nix ];
       }
     );
 }
