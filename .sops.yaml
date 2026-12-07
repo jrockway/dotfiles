@@ -4,7 +4,13 @@ keys:
     - &server_berry_rock5bplus_0 age1cf4857zjeadc4pzz7vw29y0avgfm2hnlewtuw7zqvprm8ruv0peqsttv4j
     - &server_berry_rock5bplus_1 age1xcl5uftxu0rnr3uugummvz63q4euahwwg08zkhenfc3xs3rf3qtqq6dwfm
     - &server_berry_rock5bplus_2 age1x5enzfhfayf7vafp4g2fj0m6vwl7llw2r8qsjt9f7cpx8gwecqhsgdk8wt
+    - &june_devbox age1rwwqeu60rnxct9rdg70ecsxw72yjg07ra0r2up6pvzudx8auna4qd360j2
 creation_rules:
+    - path_regex: config/home-manager/sops/[^/]+[.]sops[.]yaml$
+      key_groups:
+          - age:
+                - *jrockway
+                - *june_devbox
     - path_regex: "[.]sops[.]yaml$"
       key_groups:
           - age:
