@@ -215,6 +215,7 @@ in
     pkgs.sops
     unstable.sox
     pkgs.ssh-to-age
+    pkgs.ssm-session-manager-plugin
     pkgs.stress-ng
     pkgs.termcap
     pkgs.terraform
@@ -342,6 +343,8 @@ in
   # Let Home Manager install and manage itself.
   programs = {
     home-manager.enable = true;
+
+    awscli.enable = true;
 
     bash = {
       enable = true;
@@ -501,6 +504,10 @@ in
     };
     secrets."ca-key.pem" = {
       path = "${config.home.homeDirectory}/.ca/ca-key.pem";
+    };
+    # Linux only: the Mac may already have a Granted-managed ~/.aws/config.
+    secrets."aws-config" = lib.mkIf (!darwin) {
+      path = "${config.home.homeDirectory}/.aws/config";
     };
   };
 
