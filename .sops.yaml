@@ -6,6 +6,10 @@ keys:
     - &server_berry_rock5bplus_2 age1x5enzfhfayf7vafp4g2fj0m6vwl7llw2r8qsjt9f7cpx8gwecqhsgdk8wt
     - &june_devbox age1rwwqeu60rnxct9rdg70ecsxw72yjg07ra0r2up6pvzudx8auna4qd360j2
 creation_rules:
+    - path_regex: config/home-manager/sops/lima-devbox[.]sops[.]yaml$
+      key_groups:
+          - age:
+                - *jrockway
     - path_regex: config/home-manager/sops/[^/]+[.]sops[.]yaml$
       key_groups:
           - age:
