@@ -270,6 +270,9 @@ in
       source = ./ca;
       recursive = true;
     };
+    ".terminfo" = lib.mkIf (!darwin) {
+      source = "${pkgs.kitty.terminfo}/share/terminfo";
+    };
   };
 
   # Merge the nix-managed global Claude settings into ~/.claude/settings.json.
