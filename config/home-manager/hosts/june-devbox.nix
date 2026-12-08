@@ -2,13 +2,19 @@
 {
   imports = [ ../restic.nix ];
 
-  # mosh can't forward the ssh agent. Every shell here uses this fixed path instead, and
+  # mosh can't forward the ssh agent. Interactive shells here use this fixed path instead, and
   # ~/.ssh/rc points it at an ssh login's forwarded agent, so a plain `ssh june-devbox` tab
   # lends the agent to mosh shells, older tmux panes and Claude for as long as it stays open.
-  home.sessionVariables.SSH_AUTH_SOCK = "${config.home.homeDirectory}/.ssh/agent.sock";
+  # Interactive only, not home.sessionVariables: sshd runs ~/.ssh/rc through `bash -c`, which
+  # sources ~/.bashrc, and the rc needs to see the login's own socket.
+  programs.bash.initExtra = ''
+    export SSH_AUTH_SOCK=${config.home.homeDirectory}/.ssh/agent.sock
+  '';
 
-  # sshd runs this with /bin/sh on every login, before the shell, with SSH_AUTH_SOCK set to the
-  # login's own forwarded agent. (Its presence skips sshd's xauth step; nothing here uses X11.)
+  # sshd runs this as `bash -c '/bin/sh ~/.ssh/rc'` on every login, before the shell, with
+  # SSH_AUTH_SOCK set to the login's own forwarded agent. Its stdout is the session's stdout,
+  # so anything printed there breaks rsync, scp and mosh: messages go to stderr only.
+  # (Its presence skips sshd's xauth step; nothing here uses X11.)
   # Take over at once when no live agent is linked. Otherwise wait: mosh's setup login forwards
   # an agent too but exits in ~0.3s, and must not replace a live ssh tab's agent.
   # Run by hand (`sh ~/.ssh/rc`), SSH_AUTH_SOCK is the link itself, so instead relink to the
@@ -19,7 +25,7 @@
     if [ "$sock" = "$link" ]; then
       newest=$(ls -t "$HOME"/.ssh/agent/s.*.sshd.* 2>/dev/null | head -n 1)
       if [ -S "$newest" ]; then
-        ln -sfn "$newest" "$link" && echo "agent.sock -> $newest"
+        ln -sfn "$newest" "$link" && echo "agent.sock -> $newest" >&2
       else
         echo "no forwarded agent here; open a plain ssh june-devbox tab first" >&2
       fi
