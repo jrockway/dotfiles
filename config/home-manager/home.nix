@@ -21,12 +21,19 @@ let
   });
 
   # Global Claude Code settings that nix owns — permissions, auto-mode classifier
-  # rules, hooks, spinner — generated to a JSON file and merged into the
-  # (mutable) ~/.claude/settings.json by home.activation.claudeMergeSettings.
+  # rules, hooks, spinner, statusline — generated to a JSON file and merged into
+  # the (mutable) ~/.claude/settings.json by home.activation.claudeMergeSettings.
   claudeSettings = (pkgs.formats.json { }).generate "claude-settings.json" {
     permissions = import ./claude/permissions.nix;
     autoMode = import ./claude/auto-mode.nix;
     inherit (import ./claude/spinner.nix) spinnerVerbs spinnerTipsOverride;
+    # home.file links the script into ~/.claude; this key is what makes Claude
+    # Code run it. Set by hand in settings.json it stays behind on the machine
+    # it was typed on.
+    statusLine = {
+      type = "command";
+      command = ''sh "$HOME/.claude/statusline-command.sh"'';
+    };
     # The login shell is zsh; Claude runs commands under bash instead.
     # CLAUDE_CODE_SHELL picks the Bash tool's shell, but the system prompt's
     # "Shell:" line and hook commands read $SHELL, so set both.
@@ -288,7 +295,7 @@ in
   # settings.json is deliberately left mutable (not a store symlink) so /model,
   # /fast and the theme toggle keep persisting; this only rewrites the keys in
   # claudeSettings (permissions, autoMode, env, hooks, spinnerVerbs,
-  # spinnerTipsOverride) and preserves every other key.
+  # spinnerTipsOverride, statusLine) and preserves every other key.
   home.activation.claudeMergeSettings = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     settings="$HOME/.claude/settings.json"
     $DRY_RUN_CMD mkdir -p "$HOME/.claude"
