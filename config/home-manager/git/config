@@ -39,6 +39,10 @@
 
 [credential]
 	helper = cache
+# Private basetenlabs repos over ssh: Homebrew's tap formulas and Go's GOPRIVATE fetches use
+# https URLs and can't prompt for credentials.
+[url "git@github.com:basetenlabs/"]
+	insteadOf = https://github.com/basetenlabs/
 [init]
 	defaultBranch = main
 [gpg]

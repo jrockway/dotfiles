@@ -1,6 +1,22 @@
 { config, pkgs, ... }:
 {
-  imports = [ ../restic.nix ];
+  imports = [
+    ../homebrew.nix
+    ../restic.nix
+  ];
+
+  # Baseten's private tools ship only as Homebrew formulas (docs/onboarding/setup/machine.md
+  # in the monorepo). Run brew-sync after changing these.
+  homebrewLinux = {
+    enable = true;
+    taps = [ "basetenlabs/tap" ];
+    trustedTaps = [ "basetenlabs/tap" ];
+    brews = [
+      "basetenlabs/tap/rcli"
+      "basetenlabs/tap/intertubin"
+      "basetenlabs/tap/b10-k9s-plugins"
+    ];
+  };
 
   # C compiler for cgo (go build/test, -race). Lima gets gcc from apt's build-essential;
   # nixpkgs gcc there would shadow it and stop finding apt's /usr/include headers.
