@@ -521,6 +521,11 @@ in
     secrets."aws-config" = lib.mkIf (!darwin) {
       path = "${config.home.homeDirectory}/.aws/config";
     };
+    # The beefeater testbed starts a collector only when this file exists (OtelcolStep in
+    # run-everything). It holds the Honeycomb API key.
+    secrets."otelcol-conf" = lib.mkIf (!darwin) {
+      path = "${config.home.homeDirectory}/otelcol.conf.yaml";
+    };
   };
 
   fonts.fontconfig = {
