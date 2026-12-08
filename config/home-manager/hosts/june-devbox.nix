@@ -1,6 +1,10 @@
-{ config, ... }:
+{ config, pkgs, ... }:
 {
   imports = [ ../restic.nix ];
+
+  # C compiler for cgo (go build/test, -race). Lima gets gcc from apt's build-essential;
+  # nixpkgs gcc there would shadow it and stop finding apt's /usr/include headers.
+  home.packages = [ pkgs.gcc ];
 
   # mosh can't forward the ssh agent. Interactive shells here use this fixed path instead, and
   # ~/.ssh/rc points it at an ssh login's forwarded agent, so a plain `ssh june-devbox` tab
