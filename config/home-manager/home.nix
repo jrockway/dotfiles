@@ -13,6 +13,13 @@ let
   darwin = pkgs.stdenv.isDarwin;
   emacs = if darwin then pkgs.emacs else pkgs.emacs-nox;
 
+  # mosh 1.4.0 drops SGR 2 (dim), so Claude's grey hint text shows as plain white. The server
+  # sends the screen to the client as escape sequences, so both ends need the patch. Backport
+  # of upstream PR #1404, still open as of 2026-12-08; drop this once a release includes it.
+  mosh = pkgs.mosh.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ./mosh/faint-sgr2.patch ];
+  });
+
   # Global Claude Code settings that nix owns — permissions, auto-mode classifier
   # rules, hooks, spinner — generated to a JSON file and merged into the
   # (mutable) ~/.claude/settings.json by home.activation.claudeMergeSettings.
@@ -134,7 +141,7 @@ in
     pkgs.mitmproxy
     # pkgs.moon
     # Client on the Mac, mosh-server on the devbox (started over ssh, no daemon).
-    pkgs.mosh
+    mosh
     pkgs.mqttui
     pkgs.mtr
     pkgs.ncurses
