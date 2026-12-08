@@ -133,6 +133,8 @@ in
     pkgs.minikube
     pkgs.mitmproxy
     # pkgs.moon
+    # Client on the Mac, mosh-server on the devbox (started over ssh, no daemon).
+    pkgs.mosh
     pkgs.mqttui
     pkgs.mtr
     pkgs.ncurses
