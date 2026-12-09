@@ -98,10 +98,33 @@ in
     '';
 
     # rcli's wrapper makes `rcli select --env` set KUBECONFIG in the calling shell.
+    # Every cluster `rcli sync` wrote is on KUBECONFIG too, so `kubectl --context <cluster>` works
+    # without a select first. ~/.kube/config leads, so `rcli select` and `kubectl config` write there.
     programs.bash.initExtra = lib.mkIf (lib.elem "basetenlabs/tap/rcli" cfg.brews) ''
       if [ -r ${prefix}/opt/rcli/share/rcli/rcli.sh ]; then
         . ${prefix}/opt/rcli/share/rcli/rcli.sh
       fi
+      KUBECONFIG=$HOME/.kube/config
+      for f in "$HOME"/.rcli/kubeconfig/*/*.yaml; do
+        [ -e "$f" ] && KUBECONFIG=$KUBECONFIG:$f
+      done
+      export KUBECONFIG
     '';
+
+    # Each rcli file names its own cluster as current-context, and the first one on KUBECONFIG
+    # wins, so without this a bare `kubectl` talks to whichever cluster sorts first. This
+    # placeholder names no real context: bare kubectl errors until `rcli select` picks one.
+    home.activation.kubeconfigPlaceholder = lib.mkIf (lib.elem "basetenlabs/tap/rcli" cfg.brews) (
+      lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        if [ ! -e "$HOME/.kube/config" ]; then
+          run mkdir -p "$HOME/.kube"
+          run install -m 600 /dev/stdin "$HOME/.kube/config" <<'EOF'
+        apiVersion: v1
+        kind: Config
+        current-context: rcli-select-a-cluster
+        EOF
+        fi
+      ''
+    );
   };
 }
