@@ -302,7 +302,9 @@ and the capture looks falsely empty.
 When writing anything in a public forum on June's behalf — GitHub review
 comments, Slack messages, Linear comments — prefix the message with "Bark! This
 is Claude speaking --" or similar, so readers know it's Claude and not June.
-This does NOT apply to PR descriptions.
+This does NOT apply to PR descriptions, nor to a comment that is a bot command
+(`@dependabot rebase`, `/retest`): post exactly the command, since extra text
+can stop the bot from parsing it.
 
 Never post in customer-facing channels (Slack Connect `#ext-*` threads, shared
 customer channels, Pylon) — June writes everything customers read herself. Post
