@@ -77,7 +77,6 @@ in
   home.packages = [
     pkgs.aspell
     pkgs.aspellDicts.en
-    pkgs.aspellDicts.en-computers
     pkgs.basedpyright
     pkgs.bashInteractive
     pkgs.bat
