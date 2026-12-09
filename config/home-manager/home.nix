@@ -143,7 +143,7 @@ in
     pkgs.less
     pkgs.mcp-grafana
     pkgs.mg
-    pkgs.minikube
+    (lib.lowPrio pkgs.minikube)
     pkgs.mitmproxy
     # pkgs.moon
     # Client on the Mac, mosh-server on the devbox (started over ssh, no daemon).
