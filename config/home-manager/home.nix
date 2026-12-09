@@ -330,6 +330,9 @@ in
     );
     TERMINFO = "$HOME/.nix-profile/lib/terminfo";
     XCURSOR_SIZE = "16";
+    # proto ignores plugins and settings from untrusted .prototools; the monorepo's registers
+    # golangci-lint and protoc and turns on auto-install. Covers jj workspaces added later too.
+    PROTO_TRUSTED_PATHS = "/workspace:$HOME/monorepo-workspaces";
   }
   // (
     if !darwin then
