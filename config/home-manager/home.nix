@@ -20,6 +20,32 @@ let
     patches = (old.patches or [ ]) ++ [ ./mosh/faint-sgr2.patch ];
   });
 
+  # htop draws grey text as colour 8. Under a direct-colour terminfo (tmux-direct, kitty-direct)
+  # colour numbers are RGB values, so that grey comes out as #000008, black on a dark background.
+  # Run it under the matching 256-colour entry, where 8 is the palette's bright black: tmux-direct
+  # -> tmux-256color, kitty-direct -> kitty (there is no kitty-256color).
+  htop = pkgs.symlinkJoin {
+    name = "htop-${pkgs.htop.version}";
+    paths = [
+      pkgs.htop
+      pkgs.htop.man
+    ];
+    nativeBuildInputs = [ pkgs.makeWrapper ];
+    postBuild = ''
+      wrapProgram $out/bin/htop --run '
+        case "$TERM" in
+          *-direct)
+            for t in "''${TERM%-direct}-256color" "''${TERM%-direct}" xterm-256color; do
+              if ${lib.getExe' pkgs.ncurses "tput"} -T "$t" colors >/dev/null 2>&1; then
+                export TERM="$t"
+                break
+              fi
+            done
+            ;;
+        esac'
+    '';
+  };
+
   # Global Claude Code settings that nix owns — permissions, auto-mode classifier
   # rules, hooks, spinner, statusline — generated to a JSON file and merged into
   # the (mutable) ~/.claude/settings.json by home.activation.claudeMergeSettings.
@@ -118,7 +144,7 @@ in
     pkgs.hdf5
     pkgs.helmfile
     pkgs.hey
-    pkgs.htop
+    htop
     pkgs.hugo
     pkgs.inetutils
     pkgs.iosevka-bin
