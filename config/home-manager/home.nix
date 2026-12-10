@@ -275,7 +275,6 @@ in
     ".aspell.en.pws".source = ./aspell/aspell.en.pws;
     ".bazelrc".source = ./bazel/bazelrc;
     ".emacs".source = ./emacs/emacs;
-    ".htoprc".source = ./htop/htoprc;
     ".jq".source = ./jq/jq;
     ".claude/statusline-command.sh".source = ./claude/statusline-command.sh;
     ".claude/jj-workspace-hook.sh".source = ./claude/jj-workspace-hook.sh;
@@ -309,6 +308,8 @@ in
   '';
 
   xdg.configFile = {
+    # Not ~/.htoprc: htop opens that with O_NOFOLLOW, so a store symlink there is silently ignored.
+    "htop/htoprc".source = ./htop/htoprc;
     "jj/config.toml".source = ./jj/config.toml;
     "kitty".source = ./kitty;
     "git".source = ./git;
