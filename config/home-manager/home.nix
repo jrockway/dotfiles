@@ -166,6 +166,7 @@ in
     pkgs.kubernetes-helm
     pkgs.kubeseal
     pkgs.kustomize
+    pkgs.kyverno
     pkgs.less
     pkgs.mcp-grafana
     pkgs.mg
