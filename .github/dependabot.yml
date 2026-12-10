@@ -4,6 +4,15 @@ updates:
     directory: "/config/home-manager"
     schedule:
       interval: "daily"
+    # Default is 5: one release bump stuck on a failing build would otherwise halt every other input.
+    open-pull-requests-limit: 10
+    # A nixpkgs release bump only builds alongside the matching home-manager one, so each
+    # platform's pair arrives as a single PR.
+    groups:
+      linux-release:
+        patterns: ["nixpkgs", "home-manager-linux"]
+      darwin-release:
+        patterns: ["nixpkgs-darwin", "home-manager-darwin"]
 
   - package-ecosystem: "github-actions"
     directory: "/"

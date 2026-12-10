@@ -2,8 +2,14 @@ name: home-manager
 
 on:
   push:
+    branches: [master]
   pull_request:
   merge_group:
+  # Dependabot's auto-merges land through GITHUB_TOKEN, which starts no workflows, so master gets no
+  # build after one. Build it daily, after Dependabot's ~18:00 UTC run has had time to merge.
+  schedule:
+    - cron: "0 22 * * *"
+  workflow_dispatch:
 
 jobs:
   build:
