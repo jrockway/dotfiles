@@ -466,7 +466,7 @@ in
     fzf = {
       enable = true;
       enableBashIntegration = true;
-      changeDirWidgetCommand = "fd --type d";
+      changeDirWidget.command = "fd --type d";
       defaultCommand = "fd --type f";
       tmux.enableShellIntegration = true;
     };
