@@ -108,6 +108,10 @@
   # classifier side of this lives in auto-mode.nix.
   deny = [
     "Bash(git *)"
+    # Production access grants are June's to make; auto-mode.nix also catches
+    # wrapped forms of these.
+    "Bash(rcli jit:*)"
+    "Bash(rcli elevate:*)"
   ];
 
   # Empty, not absent: the activation merge replaces arrays but keeps keys this

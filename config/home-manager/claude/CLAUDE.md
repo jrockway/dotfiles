@@ -404,6 +404,19 @@ prod. Table panels over Prometheus instant queries need a `merge` transformation
 June's kube context names are the cluster names, so `--context <cluster>` (`--context ali-apse8-prod-1`) always
 works. Write it inline in kubectl and flux commands for her, never a `CTX` variable or "your apse8 context".
 
+This box has production cluster access, so cluster commands Claude runs itself are stricter (auto mode enforces the
+same rules, in `claude/auto-mode.nix`):
+
+- Always name the context explicitly (`--context`; helm's `--kube-context`), never relying on the current context.
+- Production reads use the `-readonly` context: `kubectl --context us-central1-prod-1-readonly get pods`. Dev,
+  staging and local clusters (minikube, kind, k3d) take their plain name. The mpdev GPU clusters (`*-mpdev-*`) count
+  as production, but have no `-readonly` context, so reads there use the plain name.
+- Claude writes only to dev, staging and local clusters. For anything else, print the command with the writable
+  context (the bare cluster name) for June to run on her Mac. Writes include exec, attach, cp, debug, port-forward
+  and proxy, and helm or flux changes.
+- Never run `rcli jit` or `rcli elevate`. `rcli select` and `kubectl config use-context` may only switch to a
+  `-readonly`, dev, staging or local context.
+
 ## Customer-scoped infra config
 
 - Enabling something for one customer in release-platform or flux-cd goes on that customer's own clusters first,
