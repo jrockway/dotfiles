@@ -18,6 +18,10 @@
     ];
   };
 
+  # Pacific, where Baseten works and June spends half her time. The system clock and systemd
+  # timers stay on UTC.
+  home.sessionVariables.TZ = "America/Los_Angeles";
+
   # C compiler for cgo (go build/test, -race). Lima gets gcc from apt's build-essential;
   # nixpkgs gcc there would shadow it and stop finding apt's /usr/include headers.
   home.packages = [ pkgs.gcc ];

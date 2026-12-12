@@ -361,6 +361,8 @@ in
     # proto ignores plugins and settings from untrusted .prototools; the monorepo's registers
     # golangci-lint and protoc and turns on auto-install. Covers jj workspaces added later too.
     PROTO_TRUSTED_PATHS = "/workspace:$HOME/monorepo-workspaces";
+    # Where June lives; hosts override it. Only shells and what they start: the system clock stays.
+    TZ = lib.mkDefault "America/New_York";
   }
   // (
     if !darwin then

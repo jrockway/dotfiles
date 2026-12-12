@@ -326,12 +326,26 @@ acts from the ping, and without the link she has to go hunt for it.
 PushNotifications are one line under 200 chars: spend the characters on the URL,
 trim prose.
 
-## Scheduled jobs
+## Time zones
 
-CronCreate interprets cron expressions in host-local America/New_York, not UTC.
-Convert UTC deadlines before pinning one-shot times (run `date` first; UTC−4 in
-summer, UTC−5 in winter). Interval-style expressions (`*/4 * * * *`) are
-timezone-independent and unaffected.
+home-manager sets `TZ` in June's shells: America/Los_Angeles on june-devbox
+(Pacific, where Baseten works and June spends half her time), America/New_York
+on her other machines (where she lives). Underneath, june-devbox's system clock
+and systemd timers stay on UTC, and most tools pick their own zone: kubectl,
+Grafana, Loki and cloud logs answer in UTC, and the Slack MCP prints Eastern.
+
+- Say times to June in Pacific, with the zone named. Convert from epoch, not in
+  your head: `TZ=America/Los_Angeles date -d @<ts>`.
+- A wrong zone in anything scheduled silently costs hours. Name the zone in the
+  spec wherever the format allows (`OnCalendar=… UTC`, ISO timestamps with an
+  offset). Cloud routines and GitHub Actions cron run in UTC.
+- CronCreate reads cron expressions in the Claude process's own zone, fixed when
+  the session started: one started from a shell that predates the `TZ` setting
+  is still on UTC, even while new shells say Pacific. Check it with
+  `tr '\0' '\n' < /proc/$PPID/environ | grep '^TZ='` (no output means the host
+  clock). After pinning a one-shot, compare the "next run" the tool reports with
+  the time you meant, and tell June when it fires, in Pacific.
+- Interval expressions (`*/4 * * * *`) don't depend on the zone.
 
 ## Timeouts
 
@@ -382,8 +396,8 @@ full audit on 2026-08-06 after dozens of slips.
 - Incident write-ups scope impact to the model version and cluster that failed ("qj77orp's replicas on
   vul-sea-prod-3 served almost nothing"), never "Customer X was down"; say when other workload planes absorbed the
   traffic, and keep the customer name for attribution only.
-- Times shown to June in write-ups and artifacts are PDT, one zone throughout; raw log and query text stays UTC
-  with the PDT equivalent beside it.
+- Times shown to June in write-ups and artifacts are Pacific (PST or PDT, whichever the date falls in), one zone
+  throughout; raw log and query text stays UTC with the Pacific equivalent beside it.
 - Checked-in docs, skills and runbooks describe how to *detect* transient cluster state (the query, the
   signature) and point at the live source of truth; they never list frozen, capacity-bound or disabled clusters.
   Name a cluster only for a durable fact, and date-stamp anything situational ("as of 2026-09-29").
