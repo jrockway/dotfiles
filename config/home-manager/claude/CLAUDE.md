@@ -234,9 +234,11 @@ Use `go build -o /dev/null ./...` (or the specific package path) instead of
 `go build ./...`. The binary is discarded immediately so it never appears in
 `jj st` / `git status`.
 
-Module version bumps are June's: edit `go.mod` to the version you want and stop — no `go mod tidy`,
-`go mod download`, `go work sync` or `go.sum` surgery. She runs the resolution and hands back `go.mod`; re-read it
-afterwards rather than assuming the version you proposed landed.
+Module version bumps and new dependencies are June's to resolve: edit `go.mod` to the version you want and stop — no
+`go mod tidy`, `go mod download`, `go work sync` or `go.sum` surgery. Then give her the resolution as one `!` command
+to type in the session, starting with a `cd` to the directory it runs in (`! cd <repo>/go && go work sync && go mod
+download`), so its output lands in the conversation. Re-read `go.mod` afterwards rather than assuming the version you
+proposed landed.
 
 ## Nix flakes in jj-colocated repos
 
