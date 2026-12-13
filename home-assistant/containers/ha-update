@@ -81,6 +81,15 @@ local_version() {
 running_image_id() { podman container inspect "$1" --format '{{.Image}}' 2>/dev/null; }
 tagged_image_id() { podman image inspect "$1" --format '{{.Id}}' 2>/dev/null; }
 
+# True if the local image's RepoDigests include DIGEST. Capture podman's output before grepping: in
+# "podman ... | grep -q", grep exits at the first match, podman dies of SIGPIPE, and pipefail fails the
+# pipeline, so a digest that is present reads as missing.
+has_digest() {
+  local digests
+  digests=$(podman image inspect "$1" --format '{{range .RepoDigests}}{{println .}}{{end}}' 2>/dev/null) || return 1
+  grep -qF "@$2" <<<"$digests"
+}
+
 # Publish a Home Assistant "update" entity for a container (retained, so HA sees it after restarts).
 mqtt_publish() {
   local name=$1 installed=$2 latest=$3 title url
@@ -107,13 +116,12 @@ status_line() {
     printf '%-14s %-12s %-12s %s\n' "$name" "$cur" "?" "could not reach registry"; return 0
   fi
   read -r rdigest rversion <<<"$rinfo"
-  if podman image inspect "$image" --format '{{range .RepoDigests}}{{println .}}{{end}}' 2>/dev/null | grep -qF "@$rdigest" &&
-     [ "$running" = "$tagged" ]; then
+  if has_digest "$image" "$rdigest" && [ "$running" = "$tagged" ]; then
     mqtt_publish "$name" "$rversion" "$rversion"       # up to date (also covers images with no version label)
   else
     mqtt_publish "$name" "$(local_version "${running:-$image}")" "$rversion"
   fi
-  if ! podman image inspect "$image" --format '{{range .RepoDigests}}{{println .}}{{end}}' 2>/dev/null | grep -qF "@$rdigest"; then
+  if ! has_digest "$image" "$rdigest"; then
     printf '%-14s %-12s %-12s %s\n' "$name" "$cur" "$rversion" "UPDATE AVAILABLE"; return 10
   elif [ -z "$running" ]; then
     printf '%-14s %-12s %-12s %s\n' "$name" "-" "$rversion" "NOT RUNNING"
