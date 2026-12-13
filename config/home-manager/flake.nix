@@ -146,6 +146,7 @@
         packages.homeConfigurations."jrockway" = jrockwayHome [ ];
         packages.homeConfigurations."jrockway@june-devbox" = jrockwayHome [ ./hosts/june-devbox.nix ];
         packages.homeConfigurations."jrockway@lima-devbox" = jrockwayHome [ ./hosts/lima-devbox.nix ];
+        packages.homeConfigurations."jrockway@keqing" = jrockwayHome [ ./hosts/keqing.nix ];
       }
     );
 }
