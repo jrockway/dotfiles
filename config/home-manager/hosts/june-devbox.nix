@@ -3,7 +3,11 @@
   imports = [
     ../homebrew.nix
     ../restic.nix
+    ../work-secrets.nix
   ];
+
+  # This devbox's backup password lives with the work secrets, out of keqing's reach.
+  sops.secrets.restic-password.sopsFile = ../sops/work.sops.yaml;
 
   # Baseten's private tools ship only as Homebrew formulas (docs/onboarding/setup/machine.md
   # in the monorepo). Run brew-sync after changing these.

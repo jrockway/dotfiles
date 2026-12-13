@@ -550,20 +550,11 @@ in
   sops = {
     age.sshKeyPaths = [ "${config.home.homeDirectory}/.ssh/id_ed25519" ];
     defaultSopsFile = ./sops/secrets.sops.yaml;
+    # Every machine's sops file holds only what all of them may read, keqing included. Work
+    # secrets live in work-secrets.nix and the homelab CA in hosts/vm.nix, each in its own file
+    # with its own recipients (.sops.yaml).
     secrets.test = {
       path = "%r/test.txt";
-    };
-    secrets."ca-key.pem" = {
-      path = "${config.home.homeDirectory}/.ca/ca-key.pem";
-    };
-    # Linux only: the Mac may already have a Granted-managed ~/.aws/config.
-    secrets."aws-config" = lib.mkIf (!darwin) {
-      path = "${config.home.homeDirectory}/.aws/config";
-    };
-    # The beefeater testbed starts a collector only when this file exists (OtelcolStep in
-    # run-everything). It holds the Honeycomb API key.
-    secrets."otelcol-conf" = lib.mkIf (!darwin) {
-      path = "${config.home.homeDirectory}/otelcol.conf.yaml";
     };
   };
 

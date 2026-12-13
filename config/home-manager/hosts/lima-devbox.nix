@@ -1,6 +1,9 @@
 { config, ... }:
 {
-  imports = [ ../restic.nix ];
+  imports = [
+    ../restic.nix
+    ../work-secrets.nix
+  ];
 
   # Encrypted to this machine's key only, so the devbox cannot open these backups.
   sops.secrets.restic-password.sopsFile = ../sops/lima-devbox.sops.yaml;
