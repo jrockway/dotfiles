@@ -1,16 +1,20 @@
 #!/bin/bash
 # ha-update: see which container images have updates, and apply them only when asked.
 #
-#   ha-update                  show status (live check as root, cached otherwise)
-#   ha-update check [--quiet]  query registries, save status, update login message
-#   ha-update upgrade NAME...  pull + restart the named containers ("all" = all)
-#   ha-update rollback NAME    go back to the image that was running before the last upgrade
+#   ha-update                            show status (live check as root, cached otherwise)
+#   ha-update check [--quiet]            query registries, save status, update login message
+#   ha-update upgrade [--force] NAME...  pull + restart the named containers ("all" = all)
+#   ha-update rollback NAME              go back to the image that was running before the last upgrade
 #
 # Each container NAME is run by /etc/systemd/system/container-NAME.service, whose
 # Environment=IMAGE=... line is the single source of truth for which image it uses.
+#
+# Home Assistant and Z-Wave JS UI updates are held back while the two can't talk to each other
+# (see "Home Assistant <-> Z-Wave JS compatibility"); upgrade refuses such a pair without --force.
 set -uo pipefail
 
-CONTAINERS=(homeassistant zwavejs ecowitt2mqtt)
+# Display and upgrade order. zwavejs goes before homeassistant: a new HA can need a newer Z-Wave JS server.
+CONTAINERS=(zwavejs ecowitt2mqtt homeassistant)
 declare -A HEALTH_URL=(
   [homeassistant]=http://localhost:8123/
   [zwavejs]=http://localhost:8091/
@@ -26,8 +30,20 @@ declare -A RELEASE_URL=(
 MQTT_HOST=localhost
 MQTT_DISCOVERY_PREFIX=homeassistant
 
+# Home Assistant <-> Z-Wave JS compatibility. HA's zwave_js integration pins zwave-js-server-python, whose
+# MIN/MAX_SERVER_SCHEMA_VERSION bound the Z-Wave JS server API schemas it accepts; zwave-js-ui locks an
+# @zwave-js/server, whose min/maxSchemaVersion bound the schemas it speaks. They work together only if the
+# ranges overlap (zwave_js_server/client.py, Client.connect). No docs or release notes say which versions pair
+# up, so the ranges are read from source at each release tag ({v}) and cached per version.
+HA_ZWAVE_MANIFEST_URL=https://raw.githubusercontent.com/home-assistant/core/{v}/homeassistant/components/zwave_js/manifest.json
+ZWAVE_PYTHON_CONST_URL=https://raw.githubusercontent.com/home-assistant-libs/zwave-js-server-python/{v}/zwave_js_server/const/__init__.py
+ZWAVEJS_UI_LOCK_URL=https://raw.githubusercontent.com/zwave-js/zwave-js-ui/v{v}/package-lock.json
+ZWAVEJS_SERVER_CONST_URL=https://raw.githubusercontent.com/zwave-js/zwave-js-server/{v}/src/lib/const.ts
+declare -A PARTNER=([homeassistant]=zwavejs [zwavejs]=homeassistant)
+
 STATE_DIR=/var/lib/ha-update
 STATUS_FILE=$STATE_DIR/status
+SCHEMA_CACHE=$STATE_DIR/schema
 MOTD_FILE=/run/motd.d/ha-update
 
 ACCEPT='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json'
@@ -36,6 +52,7 @@ case $(uname -m) in aarch64) ARCH=arm64 ;; x86_64) ARCH=amd64 ;; *) ARCH=$(uname
 die() { echo "ha-update: $*" >&2; exit 1; }
 need_root() { [ "$(id -u)" = 0 ] || die "this needs root: sudo ha-update $*"; }
 unit_of() { echo "container-$1.service"; }
+row() { printf '%-14s %-12s %-12s %s\n' "$@"; }
 
 image_of() {
   local f=/etc/systemd/system/$(unit_of "$1")
@@ -90,9 +107,93 @@ has_digest() {
   grep -qF "@$2" <<<"$digests"
 }
 
+# Fills these for a container: image ref, running and tagged image IDs, running version, and the registry's
+# digest and version for the tag (RDIGEST empty if the registry couldn't be reached).
+declare -A IMG RUN TAGGED CUR RDIGEST RVERSION
+gather() {
+  local name=$1 rinfo
+  IMG[$name]=$(image_of "$name")
+  RUN[$name]=$(running_image_id "$name")
+  TAGGED[$name]=$(tagged_image_id "${IMG[$name]}")
+  CUR[$name]=$(local_version "${RUN[$name]:-${IMG[$name]}}")
+  RDIGEST[$name]=; RVERSION[$name]=
+  if rinfo=$(remote_info "${IMG[$name]}"); then read -r "RDIGEST[$name]" "RVERSION[$name]" <<<"$rinfo"; fi
+}
+
+# --- Home Assistant <-> Z-Wave JS compatibility ------------------------------
+fetch_tagged() { curl -fsL --max-time 30 "${1//\{v\}/$2}"; }   # quiet: a failed lookup shows up as a note
+
+# Saves "<min> <max>" to cache file $1 and prints it; fails unless both are numbers.
+save_range() {
+  [[ $2 =~ ^[0-9]+$ && $3 =~ ^[0-9]+$ ]] || return 1
+  mkdir -p "$SCHEMA_CACHE" && echo "$2 $3" | tee "$1"
+}
+
+# Prints "<min> <max>": the Z-Wave JS server schemas Home Assistant VERSION accepts.
+ha_schema() {
+  local cache=$SCHEMA_CACHE/homeassistant-$1 lib src
+  [ -s "$cache" ] && { cat "$cache"; return 0; }
+  lib=$(fetch_tagged "$HA_ZWAVE_MANIFEST_URL" "$1" | jq -r '.requirements[]' | sed -n 's/^zwave-js-server-python==//p') || return 1
+  [ -n "$lib" ] && src=$(fetch_tagged "$ZWAVE_PYTHON_CONST_URL" "$lib") || return 1
+  save_range "$cache" "$(sed -n 's/^MIN_SERVER_SCHEMA_VERSION = \([0-9]*\).*/\1/p' <<<"$src")" \
+                      "$(sed -n 's/^MAX_SERVER_SCHEMA_VERSION = \([0-9]*\).*/\1/p' <<<"$src")"
+}
+
+# Prints "<min> <max>": the Z-Wave JS server schemas zwave-js-ui VERSION speaks.
+zwavejs_schema() {
+  local cache=$SCHEMA_CACHE/zwavejs-$1 server src
+  [ -s "$cache" ] && { cat "$cache"; return 0; }
+  server=$(fetch_tagged "$ZWAVEJS_UI_LOCK_URL" "$1" | jq -r '.packages["node_modules/@zwave-js/server"].version // empty') || return 1
+  [ -n "$server" ] && src=$(fetch_tagged "$ZWAVEJS_SERVER_CONST_URL" "$server") || return 1
+  save_range "$cache" "$(sed -n 's/^export const minSchemaVersion = \([0-9]*\).*/\1/p' <<<"$src")" \
+                      "$(sed -n 's/^export const maxSchemaVersion = \([0-9]*\).*/\1/p' <<<"$src")"
+}
+
+# compatible HA_VERSION ZWAVEJS_VERSION: 0 if they work together, 1 if not, 2 if it couldn't tell.
+# Leaves the two ranges in HA_SCHEMA and ZW_SCHEMA ("<min> <max>") for messages.
+compatible() {
+  local hmin hmax zmin zmax
+  HA_SCHEMA=$(ha_schema "$1") && ZW_SCHEMA=$(zwavejs_schema "$2") || return 2
+  read -r hmin hmax <<<"$HA_SCHEMA"; read -r zmin zmax <<<"$ZW_SCHEMA"
+  [ "$zmin" -le "$hmax" ] && [ "$zmax" -ge "$hmin" ] || return 1
+}
+# pair_compatible NAME VERSION PARTNER_VERSION: compatible() with the arguments in HA, Z-Wave JS order.
+pair_compatible() {
+  if [ "$1" = homeassistant ]; then compatible "$2" "$3"; else compatible "$3" "$2"; fi
+}
+
+# gate NAME VERSION: can NAME move to VERSION alongside its partner? Uses gather's CUR and RVERSION for the
+# partner. Prints a note (except for 0) and returns
+#   0  works with what the partner runs now
+#   3  works once the partner is upgraded to its latest
+#   1  works with no published partner version yet: hold it
+#   2  couldn't tell
+gate() {
+  local name=$1 v=$2 p=${PARTNER[$1]:-} pv pl which rc
+  [ -n "$p" ] || return 0
+  pv=${CUR[$p]:-?}; pl=${RVERSION[$p]:-}; which="$p $pv"
+  pair_compatible "$name" "$v" "$pv"; rc=$?
+  [ $rc = 0 ] && return 0
+  [ $rc = 2 ] && { echo "couldn't check $p compatibility"; return 2; }
+  if [ -n "$pl" ] && [ "$pl" != "$pv" ]; then
+    pair_compatible "$name" "$v" "$pl"; rc=$?
+    [ $rc = 0 ] && { echo "upgrade $p to $pl first"; return 3; }
+    [ $rc = 2 ] && { echo "couldn't check $p compatibility"; return 2; }
+    which="$p $pl (latest)"
+  fi
+  if [ "$name" = homeassistant ]; then
+    echo "held: needs Z-Wave JS schema ${HA_SCHEMA/ /-}; $which speaks ${ZW_SCHEMA/ /-}"
+  else
+    echo "held: speaks Z-Wave JS schema ${ZW_SCHEMA/ /-}; $which accepts ${HA_SCHEMA/ /-}"
+  fi
+  return 1
+}
+
+# --- status ------------------------------------------------------------------
 # Publish a Home Assistant "update" entity for a container (retained, so HA sees it after restarts).
+# release_summary is always sent: HA keeps the old one when the key is missing, and rejects null.
 mqtt_publish() {
-  local name=$1 installed=$2 latest=$3 title url
+  local name=$1 installed=$2 latest=$3 summary=${4:-} title url
   command -v mosquitto_pub >/dev/null || return 0
   title=${TITLE[$name]:-$name}; url=${RELEASE_URL[$name]:-}; url=${url//\{v\}/$latest}
   jq -nc --arg n "$name" --arg t "$title" --arg p "$MQTT_DISCOVERY_PREFIX" '{
@@ -100,42 +201,43 @@ mqtt_publish() {
       icon: "mdi:docker",
       device: {identifiers: ["ha_update"], name: "Container updates", manufacturer: "ha-update"}
     }' | mosquitto_pub -h "$MQTT_HOST" -r -t "$MQTT_DISCOVERY_PREFIX/update/ha_update_$name/config" -s
-  jq -nc --arg i "$installed" --arg l "$latest" --arg t "$title" --arg u "$url" \
-      '{installed_version: $i, latest_version: $l, title: $t} + (if $u == "" then {} else {release_url: $u} end)' |
+  jq -nc --arg i "$installed" --arg l "$latest" --arg t "$title" --arg u "$url" --arg s "$summary" \
+      '{installed_version: $i, latest_version: $l, title: $t, release_summary: $s} + (if $u == "" then {} else {release_url: $u} end)' |
     mosquitto_pub -h "$MQTT_HOST" -r -t "ha-update/$name/state" -s
 }
 
-# Prints one status line for a container. Returns 10 if an update is available.
+# Prints one status line for a gathered container and publishes its HA update entity.
 status_line() {
-  local name=$1 image running tagged rinfo rdigest rversion cur
-  image=$(image_of "$name")
-  running=$(running_image_id "$name")
-  tagged=$(tagged_image_id "$image")
-  cur=$(local_version "${running:-$image}")
-  if ! rinfo=$(remote_info "$image"); then
-    printf '%-14s %-12s %-12s %s\n' "$name" "$cur" "?" "could not reach registry"; return 0
+  local name=$1 cur=${CUR[$1]} latest=${RVERSION[$1]} status note rc
+  if [ -z "${RDIGEST[$name]}" ]; then
+    row "$name" "$cur" "?" "could not reach registry"; return
   fi
-  read -r rdigest rversion <<<"$rinfo"
-  if has_digest "$image" "$rdigest" && [ "$running" = "$tagged" ]; then
-    mqtt_publish "$name" "$rversion" "$rversion"       # up to date (also covers images with no version label)
+  if ! has_digest "${IMG[$name]}" "${RDIGEST[$name]}"; then
+    status="UPDATE AVAILABLE"
+  elif [ -z "${RUN[$name]}" ]; then
+    mqtt_publish "$name" "$latest" "$latest"
+    row "$name" - "$latest" "NOT RUNNING"; return
+  elif [ "${RUN[$name]}" != "${TAGGED[$name]}" ]; then
+    status="downloaded, restart pending (ha-update upgrade $name)"
   else
-    mqtt_publish "$name" "$(local_version "${running:-$image}")" "$rversion"
+    mqtt_publish "$name" "$latest" "$latest"   # also covers images with no version label
+    row "$name" "$cur" "$latest" "up to date"; return
   fi
-  if ! has_digest "$image" "$rdigest"; then
-    printf '%-14s %-12s %-12s %s\n' "$name" "$cur" "$rversion" "UPDATE AVAILABLE"; return 10
-  elif [ -z "$running" ]; then
-    printf '%-14s %-12s %-12s %s\n' "$name" "-" "$rversion" "NOT RUNNING"
-  elif [ "$running" != "$tagged" ]; then
-    printf '%-14s %-12s %-12s %s\n' "$name" "$cur" "$rversion" "downloaded, restart pending (ha-update upgrade $name)"; return 10
-  else
-    printf '%-14s %-12s %-12s %s\n' "$name" "$cur" "$rversion" "up to date"
-  fi
+  note=$(gate "$name" "$latest"); rc=$?
+  case $rc in
+    0) mqtt_publish "$name" "$cur" "$latest" ;;
+    1) mqtt_publish "$name" "$cur" "$cur"            # held: HA shows it as up to date, no login message
+       row "$name" "$cur" "$latest" "$note"; return ;;
+    *) mqtt_publish "$name" "$cur" "$latest" "${note^}."; status+=" ($note)" ;;
+  esac
+  row "$name" "$cur" "$latest" "$status"
 }
 
 cmd_check() {
   need_root check
-  local quiet=${1:-} out updates=0 line
-  out=$(printf '%-14s %-12s %-12s %s\n' CONTAINER RUNNING LATEST STATUS
+  local quiet=${1:-} out updates c
+  for c in "${CONTAINERS[@]}"; do gather "$c"; done
+  out=$(row CONTAINER RUNNING LATEST STATUS
         for c in "${CONTAINERS[@]}"; do status_line "$c"; done)
   updates=$(grep -cE 'UPDATE AVAILABLE|restart pending' <<<"$out")
   mkdir -p "$STATE_DIR"
@@ -173,12 +275,25 @@ wait_up() {
 
 cmd_upgrade() {
   need_root upgrade
-  [ $# -gt 0 ] || die "usage: ha-update upgrade NAME... | all"
+  local force= name image old new rc=0 note grc todo=()
+  [ "${1:-}" = --force ] && { force=1; shift; }
+  [ $# -gt 0 ] || die "usage: ha-update upgrade [--force] NAME... | all"
   [ "$1" = all ] && set -- "${CONTAINERS[@]}"
-  local name image old new rc=0
-  for name in "$@"; do
+  for name in "$@"; do [[ " ${CONTAINERS[*]} " == *" $name "* ]] || die "unknown container '$name'"; done
+  for name in "${CONTAINERS[@]}"; do [[ " $* " == *" $name "* ]] && todo+=("$name"); done   # CONTAINERS order
+  for name in "${todo[@]}"; do
     image=$(image_of "$name")
     echo "== $name ($image)"
+    if [ -n "${PARTNER[$name]:-}" ]; then
+      gather "$name"; gather "${PARTNER[$name]}"   # again per container: an earlier one in this run may have moved
+      note=$(gate "$name" "${RVERSION[$name]}"); grc=$?
+      if [ $grc = 1 ] || [ $grc = 3 ]; then
+        if [ -z "$force" ]; then echo "not upgrading: $note (--force overrides)"; rc=1; continue; fi
+        echo "--force: upgrading anyway ($note)"
+      elif [ $grc = 2 ]; then
+        echo "warning: $note; upgrading anyway"
+      fi
+    fi
     old=$(running_image_id "$name")
     podman pull -q "$image" >/dev/null || { echo "pull failed"; rc=1; continue; }
     new=$(tagged_image_id "$image")
@@ -214,6 +329,6 @@ case ${1:-status} in
   check) shift; cmd_check "$@" ;;
   upgrade) shift; cmd_upgrade "$@" ;;
   rollback) shift; cmd_rollback "$@" ;;
-  -h|--help|help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
+  -h|--help|help) awk 'NR > 1 && !/^#/ { exit } NR > 1' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "unknown command '$1' (try: ha-update help)" ;;
 esac

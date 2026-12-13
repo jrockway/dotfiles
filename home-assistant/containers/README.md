@@ -31,6 +31,7 @@ source of truth for its image; `ha-update` reads it from the installed unit.
 ha-update                     status (live check as root, cached /var/lib/ha-update/status otherwise)
 sudo ha-update check          query registries, update the login message and the MQTT update entities
 sudo ha-update upgrade NAME   pull, restart if the image changed, wait for it to come up ("all" for every one)
+sudo ha-update upgrade --force NAME   ... even if it won't work with the other side of HA <-> Z-Wave JS
 sudo ha-update rollback NAME  go back to the image that ran before the last upgrade
 ```
 
@@ -45,6 +46,35 @@ The check compares the registry's digest for the tag (anonymous curl + jq) with 
 
 An upgrade tags the old image `localhost/ha-update/NAME:previous` (what `rollback` uses) and prunes dangling
 images afterwards.
+
+## Home Assistant and Z-Wave JS versions
+
+A new Home Assistant often needs a newer Z-Wave JS server than the zwave-js-ui you run, and upgrading HA first
+leaves Z-Wave dead ("Z-Wave JS Server version (...) is incompatible") until zwave-js-ui catches up. Neither
+project's docs or release notes say which versions pair up. The rule lives in two constants:
+
+- HA's `homeassistant/components/zwave_js/manifest.json` pins `zwave-js-server-python==X`, whose
+  `zwave_js_server/const/__init__.py` has `MIN_SERVER_SCHEMA_VERSION` / `MAX_SERVER_SCHEMA_VERSION`: the
+  server API schemas HA accepts.
+- zwave-js-ui's `package-lock.json` locks `@zwave-js/server`, whose `src/lib/const.ts` has
+  `minSchemaVersion` / `maxSchemaVersion`: the schemas the server speaks.
+
+They work together when the ranges overlap (`Client.connect` in zwave-js-server-python). In practice the
+server's minimum is 0, so it comes down to zwave-js-ui's max schema being at least HA's minimum.
+
+`ha-update check` reads both ranges from raw.githubusercontent.com at each release tag (cached per version in
+`/var/lib/ha-update/schema/`) and, for a pending HA or zwavejs update:
+
+| Situation | CLI status | Login message | HA update entity |
+| --- | --- | --- | --- |
+| Works with what the other side runs now | `UPDATE AVAILABLE` | yes | on |
+| Works once the other side is upgraded to its latest | `UPDATE AVAILABLE (upgrade zwavejs to X first)` | yes | on, with that as the release summary |
+| No published version of the other side works with it yet | `held: needs Z-Wave JS schema A-B; zwavejs X speaks C-D` | no | off |
+| Lookup failed (file moved, no network) | `UPDATE AVAILABLE (couldn't check ... compatibility)` | yes | on, with that as the release summary |
+
+`upgrade` processes zwavejs before homeassistant (so `upgrade all` does the right thing) and refuses an
+incompatible pair unless given `--force`. A running server's schema range is also in the first message on
+its websocket (`ws://localhost:3000`: `minSchemaVersion`, `maxSchemaVersion`).
 
 ## Gotchas
 
