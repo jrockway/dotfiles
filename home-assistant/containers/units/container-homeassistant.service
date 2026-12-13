@@ -1,0 +1,25 @@
+# Managed by /home/jrockway/.dotfiles/home-assistant/containers -- edit there, then run install.sh
+[Unit]
+Description=Home Assistant (podman)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Environment=PODMAN_SYSTEMD_UNIT=%n
+Environment=IMAGE=ghcr.io/home-assistant/home-assistant:stable
+Restart=on-failure
+TimeoutStopSec=90
+ExecStartPre=/bin/rm -f %t/%N.ctr-id
+ExecStart=/usr/bin/podman run --cidfile=%t/%N.ctr-id --cgroups=no-conmon --rm --sdnotify=conmon --replace -d \
+    --name homeassistant --privileged --network=host \
+    -e TZ=America/New_York \
+    -v /home/ha/config:/config \
+    -v /run/dbus:/run/dbus:ro \
+    ${IMAGE}
+ExecStop=/usr/bin/podman stop --ignore -t 60 --cidfile=%t/%N.ctr-id
+ExecStopPost=/usr/bin/podman rm -f --ignore --cidfile=%t/%N.ctr-id
+Type=notify
+NotifyAccess=all
+
+[Install]
+WantedBy=multi-user.target

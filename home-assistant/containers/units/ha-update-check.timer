@@ -1,0 +1,12 @@
+# Managed by /home/jrockway/.dotfiles/home-assistant/containers -- edit there, then run install.sh
+[Unit]
+Description=Daily check for container image updates
+
+[Timer]
+OnBootSec=10min
+OnCalendar=daily
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

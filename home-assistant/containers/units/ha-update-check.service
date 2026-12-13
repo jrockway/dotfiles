@@ -1,0 +1,9 @@
+# Managed by /home/jrockway/.dotfiles/home-assistant/containers -- edit there, then run install.sh
+[Unit]
+Description=Check for container image updates (does not install them)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ha-update check --quiet

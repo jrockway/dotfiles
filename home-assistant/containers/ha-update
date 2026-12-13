@@ -1,0 +1,211 @@
+#!/bin/bash
+# ha-update: see which container images have updates, and apply them only when asked.
+#
+#   ha-update                  show status (live check as root, cached otherwise)
+#   ha-update check [--quiet]  query registries, save status, update login message
+#   ha-update upgrade NAME...  pull + restart the named containers ("all" = all)
+#   ha-update rollback NAME    go back to the image that was running before the last upgrade
+#
+# Each container NAME is run by /etc/systemd/system/container-NAME.service, whose
+# Environment=IMAGE=... line is the single source of truth for which image it uses.
+set -uo pipefail
+
+CONTAINERS=(homeassistant zwavejs ecowitt2mqtt)
+declare -A HEALTH_URL=(
+  [homeassistant]=http://localhost:8123/
+  [zwavejs]=http://localhost:8091/
+)
+declare -A START_TIMEOUT=([homeassistant]=600)
+declare -A TITLE=([homeassistant]="Home Assistant" [zwavejs]="Z-Wave JS UI" [ecowitt2mqtt]="ecowitt2mqtt")
+# {v} is replaced by the latest version
+declare -A RELEASE_URL=(
+  [homeassistant]=https://github.com/home-assistant/core/releases/tag/{v}
+  [zwavejs]=https://github.com/zwave-js/zwave-js-ui/releases/tag/v{v}
+  [ecowitt2mqtt]=https://github.com/bachya/ecowitt2mqtt/releases/tag/{v}
+)
+MQTT_HOST=localhost
+MQTT_DISCOVERY_PREFIX=homeassistant
+
+STATE_DIR=/var/lib/ha-update
+STATUS_FILE=$STATE_DIR/status
+MOTD_FILE=/run/motd.d/ha-update
+
+ACCEPT='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json'
+case $(uname -m) in aarch64) ARCH=arm64 ;; x86_64) ARCH=amd64 ;; *) ARCH=$(uname -m) ;; esac
+
+die() { echo "ha-update: $*" >&2; exit 1; }
+need_root() { [ "$(id -u)" = 0 ] || die "this needs root: sudo ha-update $*"; }
+unit_of() { echo "container-$1.service"; }
+
+image_of() {
+  local f=/etc/systemd/system/$(unit_of "$1")
+  [ -f "$f" ] || die "no unit file $f"
+  sed -n 's/^Environment=IMAGE=//p' "$f" | head -1
+}
+
+# --- registry access (anonymous, read-only) ---------------------------------
+# Sets REG REPO TAG TOKEN for an image reference like ghcr.io/foo/bar:tag
+registry_login() {
+  local ref=$1 rest hdr realm svc
+  REG=${ref%%/*}; rest=${ref#*/}; REPO=${rest%:*}; TAG=${rest##*:}
+  [ "$REG" = docker.io ] && REG=registry-1.docker.io
+  hdr=$(curl -sI --max-time 30 "https://$REG/v2/$REPO/manifests/$TAG" | tr -d '\r' | sed -n 's/^[Ww][Ww][Ww]-[Aa]uthenticate: //p')
+  realm=$(sed -n 's/.*realm="\([^"]*\)".*/\1/p' <<<"$hdr")
+  svc=$(sed -n 's/.*service="\([^"]*\)".*/\1/p' <<<"$hdr")
+  TOKEN=
+  [ -n "$realm" ] && TOKEN=$(curl -fsS "$realm?service=$svc&scope=repository:$REPO:pull" | jq -r '.token // .access_token')
+}
+reg_get() { curl -fsSL --max-time 30 -H "Authorization: Bearer $TOKEN" -H "Accept: $ACCEPT" "$@"; }
+
+# Prints "<digest> <version>" for the image currently published under the tag.
+remote_info() {
+  local ref=$1 digest index manifest cfg version
+  registry_login "$ref" || return 1
+  digest=$(reg_get -I "https://$REG/v2/$REPO/manifests/$TAG" | tr -d '\r' | awk -F': ' 'tolower($1)=="docker-content-digest"{print $2}')
+  [ -n "$digest" ] || return 1
+  index=$(reg_get "https://$REG/v2/$REPO/manifests/$digest") || return 1
+  if jq -e '.manifests' >/dev/null <<<"$index"; then
+    manifest=$(jq -r --arg a "$ARCH" '[.manifests[] | select(.platform.architecture==$a and .platform.os=="linux")][0].digest' <<<"$index")
+    index=$(reg_get "https://$REG/v2/$REPO/manifests/$manifest") || return 1
+  fi
+  cfg=$(jq -r .config.digest <<<"$index")
+  version=$(reg_get "https://$REG/v2/$REPO/blobs/$cfg" |
+            jq -r '.config.Labels // {} | ."org.opencontainers.image.version" // ."io.hass.version" // "?"')
+  echo "$digest ${version:-?}"
+}
+
+# --- local state -------------------------------------------------------------
+local_version() {
+  podman image inspect "$1" --format '{{index .Labels "org.opencontainers.image.version"}}' 2>/dev/null | sed 's/^$/?/;s/<no value>/?/'
+}
+running_image_id() { podman container inspect "$1" --format '{{.Image}}' 2>/dev/null; }
+tagged_image_id() { podman image inspect "$1" --format '{{.Id}}' 2>/dev/null; }
+
+# Publish a Home Assistant "update" entity for a container (retained, so HA sees it after restarts).
+mqtt_publish() {
+  local name=$1 installed=$2 latest=$3 title url
+  command -v mosquitto_pub >/dev/null || return 0
+  title=${TITLE[$name]:-$name}; url=${RELEASE_URL[$name]:-}; url=${url//\{v\}/$latest}
+  jq -nc --arg n "$name" --arg t "$title" --arg p "$MQTT_DISCOVERY_PREFIX" '{
+      name: $t, unique_id: "ha_update_\($n)", state_topic: "ha-update/\($n)/state",
+      icon: "mdi:docker",
+      device: {identifiers: ["ha_update"], name: "Container updates", manufacturer: "ha-update"}
+    }' | mosquitto_pub -h "$MQTT_HOST" -r -t "$MQTT_DISCOVERY_PREFIX/update/ha_update_$name/config" -s
+  jq -nc --arg i "$installed" --arg l "$latest" --arg t "$title" --arg u "$url" \
+      '{installed_version: $i, latest_version: $l, title: $t} + (if $u == "" then {} else {release_url: $u} end)' |
+    mosquitto_pub -h "$MQTT_HOST" -r -t "ha-update/$name/state" -s
+}
+
+# Prints one status line for a container. Returns 10 if an update is available.
+status_line() {
+  local name=$1 image running tagged rinfo rdigest rversion cur
+  image=$(image_of "$name")
+  running=$(running_image_id "$name")
+  tagged=$(tagged_image_id "$image")
+  cur=$(local_version "${running:-$image}")
+  if ! rinfo=$(remote_info "$image"); then
+    printf '%-14s %-12s %-12s %s\n' "$name" "$cur" "?" "could not reach registry"; return 0
+  fi
+  read -r rdigest rversion <<<"$rinfo"
+  if podman image inspect "$image" --format '{{range .RepoDigests}}{{println .}}{{end}}' 2>/dev/null | grep -qF "@$rdigest" &&
+     [ "$running" = "$tagged" ]; then
+    mqtt_publish "$name" "$rversion" "$rversion"       # up to date (also covers images with no version label)
+  else
+    mqtt_publish "$name" "$(local_version "${running:-$image}")" "$rversion"
+  fi
+  if ! podman image inspect "$image" --format '{{range .RepoDigests}}{{println .}}{{end}}' 2>/dev/null | grep -qF "@$rdigest"; then
+    printf '%-14s %-12s %-12s %s\n' "$name" "$cur" "$rversion" "UPDATE AVAILABLE"; return 10
+  elif [ -z "$running" ]; then
+    printf '%-14s %-12s %-12s %s\n' "$name" "-" "$rversion" "NOT RUNNING"
+  elif [ "$running" != "$tagged" ]; then
+    printf '%-14s %-12s %-12s %s\n' "$name" "$cur" "$rversion" "downloaded, restart pending (ha-update upgrade $name)"; return 10
+  else
+    printf '%-14s %-12s %-12s %s\n' "$name" "$cur" "$rversion" "up to date"
+  fi
+}
+
+cmd_check() {
+  need_root check
+  local quiet=${1:-} out updates=0 line
+  out=$(printf '%-14s %-12s %-12s %s\n' CONTAINER RUNNING LATEST STATUS
+        for c in "${CONTAINERS[@]}"; do status_line "$c"; done)
+  updates=$(grep -cE 'UPDATE AVAILABLE|restart pending' <<<"$out")
+  mkdir -p "$STATE_DIR"
+  { echo "checked $(date '+%Y-%m-%d %H:%M')"; echo "$out"; } >"$STATUS_FILE.tmp" && mv "$STATUS_FILE.tmp" "$STATUS_FILE"
+  chmod 644 "$STATUS_FILE"
+  mkdir -p "$(dirname "$MOTD_FILE")"
+  if [ "$updates" -gt 0 ]; then
+    { echo; echo "Container updates available (sudo ha-update upgrade NAME):"
+      grep -E 'UPDATE AVAILABLE|restart pending' <<<"$out" | sed 's/^/  /'; echo; } >"$MOTD_FILE"
+  else
+    rm -f "$MOTD_FILE"
+  fi
+  [ "$quiet" = --quiet ] || echo "$out"
+}
+
+wait_up() {
+  local name=$1 url=${HEALTH_URL[$1]:-} timeout=${START_TIMEOUT[$1]:-120} t=0 code
+  printf 'waiting for %s' "$name"
+  while [ $t -lt "$timeout" ]; do
+    if [ "$(podman container inspect "$name" --format '{{.State.Running}}' 2>/dev/null)" = true ]; then
+      if [ -z "$url" ]; then
+        sleep 5; [ "$(podman container inspect "$name" --format '{{.State.Running}}' 2>/dev/null)" = true ] && { echo " up"; return 0; }
+      else
+        code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$url")
+        [ "$code" != 000 ] && [ "${code:0:1}" != 5 ] && { echo " up (HTTP $code)"; return 0; }
+      fi
+    fi
+    printf .; sleep 5; t=$((t + 5))
+  done
+  echo " NOT UP after ${timeout}s"
+  echo "  look at: journalctl -u $(unit_of "$name") -n 50 ; podman logs --tail 50 $name"
+  echo "  undo with: sudo ha-update rollback $name"
+  return 1
+}
+
+cmd_upgrade() {
+  need_root upgrade
+  [ $# -gt 0 ] || die "usage: ha-update upgrade NAME... | all"
+  [ "$1" = all ] && set -- "${CONTAINERS[@]}"
+  local name image old new rc=0
+  for name in "$@"; do
+    image=$(image_of "$name")
+    echo "== $name ($image)"
+    old=$(running_image_id "$name")
+    podman pull -q "$image" >/dev/null || { echo "pull failed"; rc=1; continue; }
+    new=$(tagged_image_id "$image")
+    if [ -n "$old" ] && [ "$old" = "$new" ]; then echo "already up to date ($(local_version "$new"))"; continue; fi
+    [ -n "$old" ] && podman tag "$old" "localhost/ha-update/$name:previous"
+    echo "$(local_version "$old") -> $(local_version "$new"); restarting $(unit_of "$name")"
+    systemctl restart "$(unit_of "$name")"
+    wait_up "$name" || rc=1
+  done
+  podman image prune -f >/dev/null
+  cmd_check --quiet
+  return $rc
+}
+
+cmd_rollback() {
+  need_root rollback
+  local name=${1:-} image prev
+  [ -n "$name" ] || die "usage: ha-update rollback NAME"
+  image=$(image_of "$name"); prev=localhost/ha-update/$name:previous
+  podman image exists "$prev" || die "no previous image saved for $name"
+  echo "rolling $name back to $(local_version "$prev")"
+  podman tag "$prev" "$image"
+  systemctl restart "$(unit_of "$name")"
+  wait_up "$name"
+  cmd_check --quiet
+}
+
+case ${1:-status} in
+  status)
+    if [ "$(id -u)" = 0 ]; then cmd_check
+    elif [ -r "$STATUS_FILE" ]; then cat "$STATUS_FILE"; echo "(cached; 'sudo ha-update' for a live check)"
+    else die "no saved status yet; run: sudo ha-update"; fi ;;
+  check) shift; cmd_check "$@" ;;
+  upgrade) shift; cmd_upgrade "$@" ;;
+  rollback) shift; cmd_rollback "$@" ;;
+  -h|--help|help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "unknown command '$1' (try: ha-update help)" ;;
+esac

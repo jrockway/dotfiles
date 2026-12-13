@@ -1,0 +1,25 @@
+# Managed by /home/jrockway/.dotfiles/home-assistant/containers -- edit there, then run install.sh
+[Unit]
+Description=Z-Wave JS UI (podman)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Environment=PODMAN_SYSTEMD_UNIT=%n
+Environment=IMAGE=docker.io/zwavejs/zwave-js-ui:latest
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=70
+ExecStartPre=/bin/rm -f %t/%N.ctr-id
+ExecStart=/usr/bin/podman run --cidfile=%t/%N.ctr-id --cgroups=no-conmon --rm --sdnotify=conmon --replace -d \
+    --name zwavejs --network=host \
+    --device=/dev/serial/by-id/usb-1a86_USB_Single_Serial_5748004295-if00:/dev/zwave \
+    --mount type=volume,src=zwave-js-ui,target=/usr/src/app/store \
+    ${IMAGE}
+ExecStop=/usr/bin/podman stop --ignore -t 10 --cidfile=%t/%N.ctr-id
+ExecStopPost=/usr/bin/podman rm -f --ignore --cidfile=%t/%N.ctr-id
+Type=notify
+NotifyAccess=all
+
+[Install]
+WantedBy=multi-user.target
