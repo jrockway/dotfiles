@@ -334,7 +334,9 @@ home-manager sets `TZ` in June's shells: America/Los_Angeles on june-devbox
 (Pacific, where Baseten works and June spends half her time), America/New_York
 on her other machines (where she lives). Underneath, june-devbox's system clock
 and systemd timers stay on UTC, and most tools pick their own zone: kubectl,
-Grafana, Loki and cloud logs answer in UTC, and the Slack MCP prints Eastern.
+Grafana, Loki and cloud logs answer in UTC. The Slack MCP prints the zone of
+June's Slack profile, which follows her laptop (Eastern at home, Pacific in
+SF), so read the zone it prints rather than assume one.
 
 - Say times to June in Pacific, with the zone named. Convert from epoch, not in
   your head: `TZ=America/Los_Angeles date -d @<ts>`.
