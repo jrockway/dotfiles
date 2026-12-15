@@ -112,6 +112,20 @@ in
     pkgs.buf
     pkgs.buildifier
     pkgs.cfssl
+    # tmux popup over the running Claude Code sessions (prefix-a in tmux.conf).
+    (pkgs.writeShellApplication {
+      name = "claude-sessions";
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.gawk
+        pkgs.gnugrep
+        pkgs.gnused
+        pkgs.jq
+        config.programs.fzf.package
+        config.programs.tmux.package
+      ];
+      text = builtins.readFile ./tmux/claude-sessions.sh;
+    })
     pkgs.coreutils-full
     pkgs.curl
     pkgs.deno
