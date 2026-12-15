@@ -140,6 +140,9 @@ To apply home-manager changes, run `nh home switch`. The `hms` alias for it only
 exists in interactive shells, so it fails with "command not found" when Claude
 runs it. Do not suggest `home-manager switch`.
 
+Don't offer to allowlist tools in `claude/permissions.nix`, not even for a newly
+added MCP server: the auto-mode classifier has superseded that file.
+
 ## PR preparation flow
 
 When asked to "make a PR", "prep a PR", "set up a PR commit", or similar, use
