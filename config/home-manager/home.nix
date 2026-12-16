@@ -207,13 +207,14 @@ in
         pkgs.nvd
       ];
       text = ''
-        # Show what `nh home switch` would change, without activating.
+        # Show what `nh home switch` would change, without activating. Builds the
+        # configuration nh picks: <user>@<host> when the flake has one, else <user>.
         #   hm-preview                # current working tree
         #   hm-preview <git-ref>      # a ref in ~/.dotfiles (e.g. master, origin/master)
         #   hm-preview <flakeref>     # any flakeref (contains / : or .)
         flake_dir="$HOME/.dotfiles/config/home-manager"
         user="$(whoami)"
-        attr="homeConfigurations.$user.activationPackage"
+        host="$(uname -n)"
 
         case "$#" in
           0) ref="$flake_dir" ;;
@@ -228,7 +229,11 @@ in
           *) echo "usage: hm-preview [git-ref|flakeref]" >&2; exit 2 ;;
         esac
 
-        [[ "$ref" == *"#"* ]] || ref="$ref#$attr"
+        if [[ "$ref" != *"#"* ]]; then
+          config="$(nix eval --raw "$ref#homeConfigurations" \
+            --apply "cs: if cs ? \"$user@$host\" then \"$user@$host\" else \"$user\"")"
+          ref="$ref#homeConfigurations.\"$config\".activationPackage"
+        fi
 
         current="$HOME/.local/state/nix/profiles/home-manager"
         echo "==> Building: $ref"
