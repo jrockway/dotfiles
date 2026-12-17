@@ -5,16 +5,16 @@
     ../work-secrets.nix
   ];
 
-  # Encrypted to this machine's key only, so the devbox cannot open these backups.
-  sops.secrets.restic-password.sopsFile = ../sops/lima-devbox.sops.yaml;
+  # Encrypted to the jrockway key only, so june-devbox cannot open these backups. It is the
+  # password the retired lima-devbox repository in the same bucket used, so that one stays
+  # readable too.
+  sops.secrets.restic-password.sopsFile = ../sops/lima-pup.sops.yaml;
 
   # Laptop VM: no instance role, so each run borrows the dev-admin SSO login. The timer ticks
   # hourly but runs at most once a day, the first hour a live login exists.
   resticHome = {
     enable = true;
-    repositoryPath = "lima-devbox";
-    # Holds the jj store for every ~/monorepo-workspaces checkout.
-    extraPaths = [ "/workspace" ];
+    repositoryPath = "lima-pup";
     extraExcludes = [
       "${config.home.homeDirectory}/.asdf"
       "${config.home.homeDirectory}/.local/share/uv"

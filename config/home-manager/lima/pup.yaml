@@ -1,12 +1,14 @@
-# devbox: Linux dev VM replacing the Docker Desktop devcontainer (2026-10-13).
-# Create:  limactl create --name devbox ~/.config/lima/devbox.yaml
-# Shell:   limactl shell devbox     Copy: limactl cp devbox:/path ~/dest  (or via /Users/jrockway inside the VM)
+# pup: small local Linux VM for when june-devbox is out of reach (2026-12-17). Replaced the 300GiB `devbox` VM.
+# Create:  limactl create --name pup ~/.config/lima/pup.yaml
+# Shell:   limactl shell pup     Copy: limactl cp pup:/path ~/dest  (or via /Users/jrockway inside the VM)
+# The instance name sets the hostname (lima-pup), which picks home-manager's jrockway@lima-pup.
 # Ports listened on in the guest are forwarded to localhost on the Mac automatically.
 base: template:debian-13
 vmType: vz
-cpus: 10
-memory: 24GiB
-disk: 300GiB
+cpus: 6
+memory: 12GiB
+# Sparse file on the Mac: this is the most Mac disk the VM can ever take.
+disk: 64GiB
 vmOpts:
   vz:
     rosetta:
@@ -27,26 +29,17 @@ containerd:
   system: false
   user: false
 provision:
-  # Base packages: the codespace image's common-debian list plus its build deps.
+  # Base packages: what bootstrapping nix and home-manager needs, plus a C toolchain for cgo. The rest comes from home-manager.
   - mode: system
     script: |
       #!/bin/bash
       set -eux -o pipefail
       export DEBIAN_FRONTEND=noninteractive
-      if dpkg -s zstd fzf libhdf5-dev >/dev/null 2>&1; then echo 'base packages already installed'; exit 0; fi
+      if dpkg -s build-essential rsync zstd >/dev/null 2>&1; then echo 'base packages already installed'; exit 0; fi
       apt-get update
       apt-get install -y --no-install-recommends \
-        apt-utils openssh-client gnupg2 dirmngr iproute2 procps lsof htop net-tools psmisc \
-        curl wget rsync ca-certificates unzip zip less jq lsb-release apt-transport-https \
-        locales sudo ncdu man-db strace manpages manpages-dev zsh git git-lfs zstd \
-        build-essential libssl-dev zlib1g-dev libbz2-dev libreadline-dev libsqlite3-dev \
-        llvm python-is-python3 libncursesw5-dev xz-utils tk-dev libxml2-dev libxmlsec1-dev \
-        libffi-dev liblzma-dev libpq-dev protobuf-compiler libprotobuf-dev python3-dev libhdf5-dev \
-        postgresql-client fzf vim tmux
-      # GUI/e2e deps from the codespace image; names drift between releases, so best effort.
-      apt-get install -y --no-install-recommends \
-        libgtk2.0-0 libgtk-3-0 libgbm-dev libnotify-dev libnss3 libxss1 libasound2 libxtst6 xauth xvfb \
-        || echo "WARNING: optional GUI deps failed; continuing"
+        ca-certificates curl git openssh-client rsync unzip xz-utils zstd less locales sudo \
+        procps iproute2 build-essential
       sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen && locale-gen
   # Docker CE, native under systemd.
   - mode: system
@@ -89,39 +82,25 @@ provision:
       curl -fsSL "https://github.com/helmfile/helmfile/releases/download/v0.169.2/helmfile_0.169.2_linux_${arch}.tar.gz" | tar -xzf - -C /usr/local/bin helmfile
       curl -fsSL -o /usr/local/bin/skaffold "https://storage.googleapis.com/skaffold/releases/v2.12.0/skaffold-linux-${arch}" && chmod 0755 /usr/local/bin/skaffold
       /usr/local/go/bin/go version; kubectl version --client; helm version --short; proto --version; gh --version | head -1
-  # Redis 7.4 pinned like baseten-user.sh; fall back to Debian's package.
+  # /nix owned by the user, as on the old devbox, and sudo keeps the forwarded ssh agent.
   - mode: system
     script: |
       #!/bin/bash
       set -eux -o pipefail
-      export DEBIAN_FRONTEND=noninteractive
-      if command -v redis-server >/dev/null; then echo 'redis already installed'; exit 0; fi
-      curl -fsSL https://packages.redis.io/gpg | gpg --dearmor -o /usr/share/keyrings/redis-archive-keyring.gpg
-      echo "deb [signed-by=/usr/share/keyrings/redis-archive-keyring.gpg] https://packages.redis.io/deb trixie main" > /etc/apt/sources.list.d/redis.list
-      apt-get update
-      apt-get install -y redis-server=6:7.4.8-1rl1~trixie1 redis-tools=6:7.4.8-1rl1~trixie1 \
-        || { rm -f /etc/apt/sources.list.d/redis.list; apt-get update; apt-get install -y redis-server; echo "WARNING: pinned redis unavailable, used Debian's"; }
-      systemctl disable --now redis-server || true
-  # Paths the restore expects: /nix and /workspace owned by the user, /home/vscode compat link for jj.
-  - mode: system
-    script: |
-      #!/bin/bash
-      set -eux -o pipefail
-      mkdir -p /nix /workspace
-      chown "$(id -u {{.User}}):$(id -g {{.User}})" /nix /workspace
-      ln -sfn /home/jrockway /home/vscode
+      mkdir -p /nix
+      chown "$(id -u {{.User}}):$(id -g {{.User}})" /nix
       echo 'Defaults env_keep += "SSH_AUTH_SOCK"' > /etc/sudoers.d/ssh-agent
-  # Cap the /tmp tmpfs at 8G (systemd's default is 50% of RAM): leaked test dirs otherwise eat memory until the VM OOMs.
+  # Cap the /tmp tmpfs at 4G (systemd's default is 50% of RAM): leaked test dirs otherwise eat memory until the VM OOMs.
   - mode: system
     script: |
       #!/bin/bash
       set -eux -o pipefail
       mkdir -p /etc/systemd/system/tmp.mount.d
-      printf '[Mount]\nOptions=mode=1777,strictatime,nosuid,nodev,size=8G,nr_inodes=1m\n' > /etc/systemd/system/tmp.mount.d/size.conf
+      printf '[Mount]\nOptions=mode=1777,strictatime,nosuid,nodev,size=4G,nr_inodes=1m\n' > /etc/systemd/system/tmp.mount.d/size.conf
       systemctl daemon-reload
-      mount -o remount,size=8G /tmp
+      mount -o remount,size=4G /tmp
   # zram swap so memory spikes (mostly gopls) compress instead of OOM-killing. zstd beat lz4 (4.7x vs 3.3x)
-  # on a sample of this VM's real anon + tmpfs pages, and its ~1.4GB/s decompress is plenty for swap-in.
+  # on a sample of the old devbox VM's real anon + tmpfs pages, and its ~1.4GB/s decompress is plenty for swap-in.
   - mode: system
     script: |
       #!/bin/bash

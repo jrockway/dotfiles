@@ -1,5 +1,5 @@
 { config, ... }:
-# Work secrets, for the machines June works from (june-devbox, lima-devbox). work.sops.yaml is
+# Work secrets, for the machines June works from (june-devbox, lima-pup). work.sops.yaml is
 # encrypted to the jrockway and june_devbox keys only (.sops.yaml).
 {
   sops.secrets = {

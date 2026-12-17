@@ -363,7 +363,7 @@ in
   // (
     if darwin then
       {
-        "lima/devbox.yaml".source = ./lima/devbox.yaml;
+        "lima/pup.yaml".source = ./lima/pup.yaml;
       }
     else
       { }
