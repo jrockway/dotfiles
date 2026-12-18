@@ -341,6 +341,9 @@ in
     else
       [
         pkgs.envoy-bin
+        # The Mac's limactl comes from Homebrew (the lima-pup launch agent runs it by path).
+        # nixpkgs' limactl wrapper puts its own QEMU and virtiofsd on PATH.
+        pkgs.lima
         pkgs.lm_sensors
         pkgs.nixos-install-tools
         pkgs.tinymembench
