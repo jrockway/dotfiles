@@ -13,6 +13,23 @@ let
   darwin = pkgs.stdenv.isDarwin;
   emacs = if darwin then pkgs.emacs else pkgs.emacs-nox;
 
+  # 1Password's ssh agent socket on the Mac. $HOME is left for the shell that reads it to expand.
+  onePasswordAgentSock = "$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock";
+  # Seconds the pup autostart job waits at login for that socket before starting the VM anyway.
+  limaPupAgentWaitSec = 60;
+  limactl = "/opt/homebrew/bin/limactl";
+  # Plain sh with no store paths, so the launch agent's plist only changes when this text does.
+  limaPupStart = ''
+    export SSH_AUTH_SOCK="${onePasswordAgentSock}"
+    i=0
+    while [ ! -S "$SSH_AUTH_SOCK" ] && [ "$i" -lt ${toString limaPupAgentWaitSec} ]; do
+      sleep 1
+      i=$((i + 1))
+    done
+    [ -S "$SSH_AUTH_SOCK" ] || echo "no 1Password ssh agent socket after ${toString limaPupAgentWaitSec}s; pup starts without agent forwarding" >&2
+    exec ${limactl} start pup --tty=false
+  '';
+
   # mosh 1.4.0 drops SGR 2 (dim), so Claude's grey hint text shows as plain white. The server
   # sends the screen to the client as escape sequences, so both ends need the patch. Backport
   # of upstream PR #1404, still open as of 2026-12-08; drop this once a release includes it.
@@ -393,9 +410,33 @@ in
       }
     else
       {
-        SSH_AUTH_SOCK = "$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock";
+        SSH_AUTH_SOCK = onePasswordAgentSock;
       }
   );
+
+  # Start the pup Lima VM at login. Not `limactl autostart enable`: Lima's host agent opens the
+  # ssh connection that every later `limactl shell` reuses, and agent forwarding is decided when
+  # that connection is made. launchd jobs don't get the SSH_AUTH_SOCK above, so the VM came up
+  # forwarding an agent with no keys. This job sets it and waits for 1Password to create the
+  # socket. If pup forwards no keys anyway: limactl stop pup && limactl start pup from a shell.
+  launchd.agents.lima-pup = lib.mkIf darwin {
+    enable = true;
+    config = {
+      ProgramArguments = [
+        "/bin/sh"
+        "-c"
+        limaPupStart
+      ];
+      EnvironmentVariables.PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+      RunAtLoad = true;
+      # One-shot: limactl exits once the VM is up and leaves its host agent running. Without
+      # this, launchd kills the host agent, and with it the VM, when the job exits.
+      AbandonProcessGroup = true;
+      ProcessType = "Background";
+      StandardOutPath = "${config.home.homeDirectory}/Library/Logs/lima-pup-autostart.log";
+      StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/lima-pup-autostart.log";
+    };
+  };
 
   home.sessionPath = [
     "$HOME/bin"

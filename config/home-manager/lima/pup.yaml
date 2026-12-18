@@ -2,6 +2,7 @@
 # Create:  limactl create --name pup ~/.config/lima/pup.yaml
 # Shell:   limactl shell pup     Copy: limactl cp pup:/path ~/dest  (or via /Users/jrockway inside the VM)
 # The instance name sets the hostname (lima-pup), which picks home-manager's jrockway@lima-pup.
+# Starts at login through launchd.agents.lima-pup in home.nix, not `limactl autostart`.
 # Ports listened on in the guest are forwarded to localhost on the Mac automatically.
 base: template:debian-13
 vmType: vz
