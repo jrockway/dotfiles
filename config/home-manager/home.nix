@@ -143,6 +143,20 @@ in
       ];
       text = builtins.readFile ./tmux/claude-sessions.sh;
     })
+    # Saves what runs in every tmux tab before a tmux restart or a reboot, and
+    # writes ~/restore-session-<timestamp>/restore.sh to bring it back.
+    (pkgs.writeShellApplication {
+      name = "save-tmux-claudes";
+      runtimeInputs = [
+        pkgs.coreutils
+        pkgs.gawk
+        pkgs.gnugrep
+        pkgs.jq
+        pkgs.procps
+        config.programs.tmux.package
+      ];
+      text = builtins.readFile ./tmux/save-tmux-claudes.sh;
+    })
     pkgs.coreutils-full
     pkgs.curl
     pkgs.deno
