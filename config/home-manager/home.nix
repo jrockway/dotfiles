@@ -179,6 +179,7 @@ in
     pkgs.gnumake
     #pkgs.go
     pkgs.go_1_27
+    pkgs.google-cloud-sdk
     pkgs.gopls
     pkgs.gotestsum
     pkgs.grafana
