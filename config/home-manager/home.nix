@@ -178,7 +178,7 @@ in
     pkgs.gitFull
     pkgs.gnumake
     #pkgs.go
-    unstable.go_1_27
+    pkgs.go_1_27
     pkgs.google-cloud-sdk
     pkgs.gopls
     pkgs.gotestsum
@@ -297,7 +297,7 @@ in
     pkgs.prometheus
     pkgs.prometheus-nginxlog-exporter
     pkgs.prometheus-node-exporter
-    unstable.proto
+    pkgs.proto
     pkgs.python314
     pkgs.qmk
     pkgs.rancher
