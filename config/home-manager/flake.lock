@@ -287,11 +287,11 @@
     "truss-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1797962679,
-        "narHash": "sha256-dLsn/gRh3j9m7CHK9G/GauCWvX//EtnyRQwOf6phtQY=",
+        "lastModified": 1798036865,
+        "narHash": "sha256-2ZlJg4Vd1dop4+1obL4hzSeup8lV7HxpCCuppDxfrw4=",
         "owner": "basetenlabs",
         "repo": "truss",
-        "rev": "e3d18b0e4ef9a4081d7eb6278c13e97eb07542ab",
+        "rev": "9aaf38ba4fe04f073a2285e0b22b5fe315a24c29",
         "type": "github"
       },
       "original": {
